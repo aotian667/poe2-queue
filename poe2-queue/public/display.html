@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>排隊展示</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #111; color: #fff; font-family: 'Arial', sans-serif; overflow: hidden; }
+    .display { display: flex; height: 100vh; gap: 20px; padding: 30px; }
+    .car { flex: 1; background: #1c1c1e; border-radius: 20px; padding: 30px; display: flex; flex-direction: column; }
+    .car-header { font-size: 3rem; font-weight: bold; text-align: center; margin-bottom: 20px; border-bottom: 2px solid #444; padding-bottom: 15px; }
+    .section-title { font-size: 1.5rem; color: #aaa; margin: 15px 0 10px; }
+    .seat { background: #2e7d32; padding: 15px; margin: 8px 0; border-radius: 12px; font-size: 2.5rem; text-align: center; }
+    .seat.empty { background: #333; color: #666; }
+    .queue-list { font-size: 2rem; }
+    .queue-item { padding: 8px 15px; border-radius: 8px; margin: 5px 0; background: #2a2a2c; }
+  </style>
+</head>
+<body>
+  <div class="display" id="display"></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    socket.on('state', (cars) => {
+      const container = document.getElementById('display');
+      container.innerHTML = '';
+      for (const [id, car] of Object.entries(cars)) {
+        const seatsHtml = Array.from({ length: 5 }, (_, i) => {
+          const name = car.onboard[i] || '';
+          return `<div class="seat${name ? '' : ' empty'}">${name || '空位'}</div>`;
+        }).join('');
+        const queueHtml = car.queue.length
+          ? car.queue.map((name, idx) => `<div class="queue-item">${idx+1}. ${name}</div>`).join('')
+          : '<div style="color:#666; padding:15px;">暫無候車</div>';
+        container.innerHTML += `
+          <div class="car">
+            <div class="car-header">${car.name}</div>
+            <div class="section-title">車上乘客</div>
+            ${seatsHtml}
+            <div class="section-title">候車佇列</div>
+            <div class="queue-list">${queueHtml}</div>
+          </div>
+        `;
+      }
+    });
+  </script>
+</body>
+</html>

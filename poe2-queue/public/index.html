@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>流放之路2 昇華車隊排隊</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #eee; padding: 10px; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    h1 { text-align: center; margin: 10px 0; font-size: 1.5rem; }
+    .cars { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    .car { flex: 1 1 300px; background: #16213e; border-radius: 10px; padding: 10px; }
+    .car-header { font-size: 1.2rem; font-weight: bold; margin-bottom: 8px; }
+    .seats { background: #0f3460; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
+    .seat { background: #533483; color: white; padding: 6px; margin: 3px 0; border-radius: 4px; text-align: center; }
+    .seat.empty { background: #2a2a4a; color: #888; }
+    .queue { background: #1f4068; border-radius: 6px; padding: 8px; }
+    .queue-item { background: #2a2a4a; padding: 5px; margin: 2px 0; border-radius: 4px; display: flex; justify-content: space-between; }
+    .join-section { margin: 20px 10px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    input, select, button { padding: 10px; border-radius: 6px; border: none; font-size: 1rem; }
+    button { background: #e94560; color: white; cursor: pointer; }
+    button:disabled { background: #555; cursor: not-allowed; }
+    .status { margin: 10px; text-align: center; font-size: 1.2rem; background: #16213e; padding: 10px; border-radius: 8px; }
+    .error { color: #ff6b6b; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>昇華車隊排隊系統</h1>
+    <div class="cars" id="carsContainer"></div>
+    <div class="join-section">
+      <input type="text" id="nameInput" placeholder="你的遊戲名" maxlength="20" />
+      <select id="carSelect">
+        <option value="car1">一號車</option>
+        <option value="car2">二號車</option>
+        <option value="car3">三號車</option>
+      </select>
+      <button id="joinBtn" onclick="joinQueue()">加入排隊</button>
+    </div>
+    <div id="myStatus" class="status" style="display:none;">
+      <span id="statusText"></span>
+      <button id="cancelBtn" onclick="cancelQueue()" style="margin-left:10px;">取消排隊</button>
+    </div>
+    <div id="errorMsg" class="error" style="text-align:center;"></div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let myToken = localStorage.getItem('cancelToken');
+    let myCarId = null;
+    let myName = null;
+
+    function render(cars) {
+      const container = document.getElementById('carsContainer');
+      container.innerHTML = '';
+      for (const [id, car] of Object.entries(cars)) {
+        const seatsHtml = Array.from({ length: 5 }, (_, i) => {
+          const name = car.onboard[i] || '';
+          return `<div class="seat${name ? '' : ' empty'}">${name || '空位'}</div>`;
+        }).join('');
+        const queueHtml = car.queue.map((name, idx) =>
+          `<div class="queue-item"><span>${idx+1}. ${name}</span></div>`
+        ).join('') || '<div style="color:#888;padding:5px;">暫無候車</div>';
+        container.innerHTML += `
+          <div class="car">
+            <div class="car-header">${car.name}</div>
+            <div class="seats">${seatsHtml}</div>
+            <div class="queue">${queueHtml}</div>
+          </div>
+        `;
+      }
+      updateMyStatus();
+    }
+
+    function updateMyStatus() {
+      const statusDiv = document.getElementById('myStatus');
+      const statusText = document.getElementById('statusText');
+      if (!myCarId || !myName) {
+        statusDiv.style.display = 'none';
+        return;
+      }
+      if (!window.latestCars) return;
+      const car = window.latestCars[myCarId];
+      if (!car) return;
+      const onboardIdx = car.onboard.indexOf(myName);
+      if (onboardIdx !== -1) {
+        statusText.textContent = `你已在 ${car.name} 車上 (座位 ${onboardIdx+1}/5)`;
+        statusDiv.style.display = 'block';
+        return;
+      }
+      const queueIdx = car.queue.indexOf(myName);
+      if (queueIdx !== -1) {
+        statusText.textContent = `你在 ${car.name} 候車第 ${queueIdx+1} 位`;
+        statusDiv.style.display = 'block';
+        return;
+      }
+      myCarId = null;
+      myName = null;
+      localStorage.removeItem('cancelToken');
+      statusDiv.style.display = 'none';
+      document.getElementById('joinBtn').disabled = false;
+    }
+
+    socket.on('state', (cars) => {
+      window.latestCars = cars;
+      render(cars);
+      if (myToken && myCarId && myName) {
+        const car = cars[myCarId];
+        const found = car && (car.onboard.includes(myName) || car.queue.includes(myName));
+        if (!found) {
+          myToken = null;
+          myCarId = null;
+          myName = null;
+          localStorage.removeItem('cancelToken');
+        }
+      }
+    });
+
+    socket.on('joined', ({ carId, name, token }) => {
+      myCarId = carId;
+      myName = name;
+      myToken = token;
+      localStorage.setItem('cancelToken', token);
+      document.getElementById('joinBtn').disabled = false;
+      document.getElementById('errorMsg').textContent = '';
+    });
+
+    socket.on('error', (msg) => {
+      document.getElementById('errorMsg').textContent = msg;
+      document.getElementById('joinBtn').disabled = false;
+    });
+
+    function joinQueue() {
+      const name = document.getElementById('nameInput').value.trim();
+      if (!name) return alert('請輸入遊戲名');
+      const carId = document.getElementById('carSelect').value;
+      document.getElementById('joinBtn').disabled = true;
+      document.getElementById('errorMsg').textContent = '';
+      socket.emit('join', { carId, name });
+    }
+
+    function cancelQueue() {
+      if (!myToken) return;
+      socket.emit('cancel', { token: myToken });
+      myToken = null;
+      myCarId = null;
+      myName = null;
+      localStorage.removeItem('cancelToken');
+      document.getElementById('joinBtn').disabled = false;
+    }
+  </script>
+</body>
+</html>

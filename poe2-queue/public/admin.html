@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>車頭操作面板</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: sans-serif; background: #1e1e2e; color: #ccc; padding: 20px; }
+    h1 { text-align: center; margin-bottom: 20px; }
+    .cars { display: flex; flex-wrap: wrap; gap: 15px; }
+    .car-panel { flex: 1 1 300px; background: #2d2d44; border-radius: 12px; padding: 15px; }
+    .car-name { font-size: 1.3rem; margin-bottom: 10px; }
+    .passenger-list { margin: 10px 0; }
+    .passenger { display: flex; justify-content: space-between; align-items: center; background: #3a3a5c; padding: 6px 10px; margin: 4px 0; border-radius: 6px; }
+    .passenger button { background: #e94560; border: none; color: white; padding: 4px 10px; border-radius: 4px; cursor: pointer; }
+    .actions { margin-top: 10px; display: flex; gap: 10px; }
+    .actions button, .actions input { padding: 8px; border-radius: 6px; border: none; }
+    input { background: #444; color: white; }
+    button { background: #0f3460; color: white; cursor: pointer; }
+    .error { color: #ff6b6b; }
+  </style>
+</head>
+<body>
+  <h1>車頭操作面板</h1>
+  <div class="cars" id="adminCars"></div>
+  <div id="errorMsg" class="error"></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let carsState = {};
+    function renderAdmin() {
+      const container = document.getElementById('adminCars');
+      container.innerHTML = '';
+      for (const [carId, car] of Object.entries(carsState)) {
+        const onboardHtml = car.onboard.length
+          ? car.onboard.map(name => `<div class="passenger"><span>${name}</span><button onclick="kick('${carId}','${name}')">踢出</button></div>`).join('')
+          : '<div style="color:#666;">車上無人</div>';
+        const queueHtml = car.queue.length
+          ? car.queue.map((name, idx) => `<div class="passenger"><span>${idx+1}. ${name}</span><button onclick="kick('${carId}','${name}')">踢出</button></div>`).join('')
+          : '<div style="color:#666;">候車無人</div>';
+        container.innerHTML += `
+          <div class="car-panel">
+            <div class="car-name">${car.name} <button onclick="changePwd('${carId}')">修改暗號</button></div>
+            <strong>車上:</strong>
+            <div class="passenger-list">${onboardHtml}</div>
+            <strong>候車:</strong>
+            <div class="passenger-list">${queueHtml}</div>
+            <div class="actions">
+              <input type="password" id="pwd_${carId}" placeholder="接頭暗號" style="width:100px;" />
+              <button onclick="complete('${carId}')">完成本車</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+    socket.on('state', (cars) => { carsState = cars; renderAdmin(); });
+    socket.on('error', (msg) => { document.getElementById('errorMsg').textContent = msg; });
+    socket.on('passwordChanged', ({ message }) => { alert(message); });
+    function getPwd(carId) { return document.getElementById(`pwd_${carId}`).value; }
+    function complete(carId) {
+      const pwd = getPwd(carId);
+      if (!pwd) return alert('請輸入接頭暗號');
+      socket.emit('complete', { carId, password: pwd });
+    }
+    function kick(carId, name) {
+      const pwd = getPwd(carId);
+      if (!pwd) return alert('請輸入接頭暗號');
+      socket.emit('kick', { carId, name, password: pwd });
+    }
+    function changePwd(carId) {
+      const oldPwd = prompt('請輸入原暗號');
+      if (!oldPwd) return;
+      const newPwd1 = prompt('請輸入新暗號');
+      if (!newPwd1) return;
+      const newPwd2 = prompt('請再次輸入新暗號');
+      if (newPwd1 !== newPwd2) { alert('兩次新暗號不一致'); return; }
+      socket.emit('changePassword', { carId, oldPassword: oldPwd, newPassword: newPwd1 });
+    }
+  </script>
+</body>
+</html>
